@@ -114,16 +114,20 @@
         }
       ],
       "migrations": [
-        "create_settings_table"
+        "create_settings_tables"
       ],
       "routes": [
         {
           "method": "GET",
-          "path": "/api/_settings/{scope}/{group}"
+          "path": "/api/_settings"
+        },
+        {
+          "method": "GET",
+          "path": "/api/_settings/{group}"
         },
         {
           "method": "PATCH",
-          "path": "/api/_settings/{scope}/{group}"
+          "path": "/api/_settings/{group}"
         }
       ],
       "providers": [
