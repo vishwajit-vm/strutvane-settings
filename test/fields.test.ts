@@ -177,6 +177,11 @@ describe('modifiers', () => {
       default: 3,
     })
   })
+  test("a secret's descriptor leaves out its pattern and values", () => {
+    const d = s.string({ pattern: /^sk_/ }).nullable().secret().describe()
+    expect(d).not.toHaveProperty('pattern')
+    expect(s.enum(['a', 'b']).default('a').secret().describe()).not.toHaveProperty('values')
+  })
   test('a default must be JSON', () => {
     expect(() =>
       s

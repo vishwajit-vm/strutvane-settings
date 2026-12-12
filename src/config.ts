@@ -13,7 +13,7 @@ import { DEFAULT_BASE_PATH } from './http/handler.ts'
  * `config/settings.ts`.
  *
  * @example
- * export default defineConfig((env) => ({ cacheTtl: env.integer('SETTINGS_CACHE_TTL', 300) }))
+ * export default defineConfig((env) => ({ cacheTtl: env.integer('SETTINGS_CACHE_TTL', 60) }))
  */
 export interface SettingsConfig {
   /** Serve the HTTP API. Default `true`; `false` keeps settings for server code only. */
@@ -23,7 +23,7 @@ export interface SettingsConfig {
    * must not be (or contain) a reserved prefix such as `/api` or `/auth`.
    */
   readonly path?: string
-  /** Seconds a group's stored row stays cached. Default 300; 0 turns the cache off. */
+  /** Seconds a group's stored row stays cached. Default 60; 0 turns the cache off. */
   readonly cacheTtl?: number
   /** Which framework cache store to use. Default: the app's default store. */
   readonly cacheStore?: string
@@ -37,7 +37,7 @@ export interface SettingsConfig {
 export const CONFIG_KEY = 'settings'
 
 /** Seconds a stored row stays cached by default. */
-export const DEFAULT_CACHE_TTL = 300
+export const DEFAULT_CACHE_TTL = 60
 
 const KNOWN = ['http', 'path', 'cacheTtl', 'cacheStore', 'rateLimit', 'maxBodyBytes'] as const
 

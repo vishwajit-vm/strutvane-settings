@@ -167,6 +167,59 @@ describe.each(ENGINES)('settings service on %s', (_name, open) => {
     expect((await manager.get(preferences, { user: 'u1' })).theme).toBe('system')
   })
 
+  test('forget keeps the revision moving forward, so an old revision still conflicts', async () => {
+    const { manager } = managerFor(engine)
+    await manager.forget(general)
+    expect((await manager.snapshot(general)).revision).toBe(0)
+    await manager.set(general, { siteName: 'One' })
+    await manager.forget(general)
+    const after = await manager.snapshot(general)
+    expect(after.revision).toBe(2)
+    expect(after.values['siteName']).toBe('My app')
+    await expect(
+      manager.write(general, { siteName: 'Old client' }, {}, { revision: 1 }),
+    ).rejects.toBeInstanceOf(ConflictError)
+  })
+
+  test('code running as one tenant can not quietly reach another', async () => {
+    const { manager } = managerFor(engine)
+    await expect(
+      runWithTenant(TENANT_A, () => manager.get(billing, { tenant: TENANT_B })),
+    ).rejects.toThrow(/another tenant/)
+    await runWithTenant(TENANT_A, () =>
+      manager.set(billing, { dueDays: 5 }, { tenant: TENANT_A.toUpperCase() }),
+    )
+    expect((await manager.get(billing, { tenant: TENANT_A })).dueDays).toBe(5)
+    // Crossing on purpose: run inside the other tenant.
+    expect((await runWithTenant(TENANT_B, () => manager.get(billing))).dueDays).toBe(30)
+  })
+
+  test('a stored key named like an Object.prototype member is ignored, never a crash', async () => {
+    const { manager, logger } = managerFor(engine)
+    await manager.set(general, { siteName: 'Kept' })
+    await engine.asOwner(
+      `UPDATE settings SET payload = '{"v":1,"values":{"siteName":"Kept","toString":1,"hasOwnProperty":2},"secrets":{"valueOf":"x"}}'`,
+    )
+    expect((await manager.get(general)).siteName).toBe('Kept')
+    expect(logger.messages()).toContain('settings.stored_key_unknown')
+  })
+
+  test('a non-nullable secret that can not be read is not reported as set', async () => {
+    const keyed = defineSettings('keyed', {
+      scope: 'app',
+      fields: { token: s.string().default('placeholder').secret() },
+    })
+    const { manager } = managerFor(engine)
+    await manager.set(keyed, { token: SECRET })
+    expect((await manager.snapshot(keyed)).secretsSet.has('token')).toBe(true)
+    const other = managerFor(engine, {
+      encrypter: encrypter(`base64:${Buffer.alloc(32, 9).toString('base64')}`),
+    })
+    const snap = await other.manager.snapshot(keyed)
+    expect(snap.values['token']).toBe('placeholder')
+    expect(snap.secretsSet.has('token')).toBe(false)
+  })
+
   test('secrets are encrypted at rest, readable in code, cleared with null', async () => {
     const { manager } = managerFor(engine)
     await manager.set(billing, { stripeKey: SECRET }, { tenant: TENANT_A })
@@ -237,13 +290,28 @@ describe.each(ENGINES)('settings service on %s', (_name, open) => {
       await manager.get(general)
       expect(cacheStore.entries.size).toBe(1)
       await manager.set(general, { siteName: 'Fresh' })
-      expect(cacheStore.entries.size).toBe(0)
+      // Write-through: the new row is in the cache at once.
+      expect(cacheStore.entries.size).toBe(1)
+      expect([...cacheStore.entries.values()][0]).toMatchObject({ row: { revision: 1 } })
       expect((await manager.get(general)).siteName).toBe('Fresh')
       // A change behind the cache's back stays invisible until the entry goes: it is cached.
       await engine.asOwner(
         `UPDATE settings SET payload = '{"v":1,"values":{"siteName":"Behind"},"secrets":{}}'`,
       )
       expect((await manager.get(general)).siteName).toBe('Fresh')
+      // A fresh read skips the cache.
+      expect((await manager.get(general, {}, { fresh: true })).siteName).toBe('Behind')
+    })
+
+    test('a write whose cache put fails forgets the key instead', async () => {
+      const cacheStore = new MemoryStore()
+      const { manager } = managerFor(engine, { cacheStore })
+      await manager.get(general)
+      cacheStore.put = async () => {
+        throw new Error('put failed')
+      }
+      await manager.set(general, { siteName: 'Changed' })
+      expect(cacheStore.entries.size).toBe(0)
     })
 
     test('the cache never holds a decrypted secret, and tenants get their own view', async () => {

@@ -9,8 +9,8 @@
  *   `:` in it) can name another owner's entry.
  * - **A cache that fails is bypassed**, logged by error name only: settings are read from the
  *   database instead, never answered from a guess.
- * - **Invalidation:** a write forgets the key once its transaction commits (the manager does it
- *   through the connection's `afterCommit`).
+ * - **Invalidation:** a write puts its new row once its transaction commits (write-through, the
+ *   manager does it through the connection's `afterCommit`), and forgets the key if that fails.
  *
  * @module
  */
@@ -57,13 +57,15 @@ export class SettingsCache {
     }
   }
 
-  /** Remember a row (or its absence). */
-  async put(owner: OwnerRef, group: string, row: StoredRow | null): Promise<void> {
+  /** Remember a row (or its absence). `false` when the store failed. */
+  async put(owner: OwnerRef, group: string, row: StoredRow | null): Promise<boolean> {
     const entry: Entry = { row }
     try {
       await this.#for(owner).put(cacheKey(owner, group), entry, this.#ttl)
+      return true
     } catch (error) {
       this.#failed('put', error)
+      return false
     }
   }
 

@@ -5,7 +5,7 @@
  *
  * 1. `config/settings.ts` (kept if it exists: it is the app's);
  * 2. `config/index.ts`: lists it under the `settings` key;
- * 3. `.env` / `.env.example`: `SETTINGS_CACHE_TTL=300`;
+ * 3. `.env` / `.env.example`: `SETTINGS_CACHE_TTL=60`;
  * 4. the migration for `settings` and, when `config/tenancy.ts` has `enabled: true`,
  *    `tenant_settings` (the installer answer `tenancy`, true or false, overrides the detection);
  * 5. `app/settings/general.ts` (an example app group) and `app/settings/index.ts`;
@@ -133,7 +133,7 @@ export const installer: DevkitInstaller = defineInstaller({
     await ctx.env.add('Settings (@strutvane/settings)', [
       {
         key: 'SETTINGS_CACHE_TTL',
-        value: '300',
+        value: '60',
         comment: 'Seconds a settings group stays cached (secrets stay encrypted). 0: off.',
       },
     ])
@@ -144,7 +144,7 @@ export const installer: DevkitInstaller = defineInstaller({
     await writeOnce(ctx, INSTALL_PATHS.provider, PROVIDER_TEMPLATE)
     await registerProvider(ctx)
     ctx.log.info(
-      `Settings are served under /api/_settings. Run node strut migrate, then grant settings.general.view / settings.general.update to the roles that may see or change the example group.${column === undefined ? ' Tenancy is off, so no tenant_settings table was added (tenant-scoped groups need it).' : ''}`,
+      `Settings are served under /api/_settings. Run node strut migrate, then grant settings_general.view / settings_general.update to the roles that may see or change the example group.${column === undefined ? ' Tenancy is off, so no tenant_settings table was added (tenant-scoped groups need it).' : ''}`,
     )
   },
   async uninstall(ctx: DevkitInstallContext): Promise<void> {

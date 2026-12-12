@@ -70,6 +70,8 @@ await settings.forget(preferences, { user: user.id })                  // back t
 - A tenant group uses `{ tenant }` or the active tenant (every request with a tenant runs inside one); without a tenant it throws, it never reads "all tenants". A user group needs `{ user }`.
 - An invalid patch throws the framework's `ValidationError` (422) with every issue; nothing is stored. Concurrent writes never overwrite each other silently: pass `{ revision }` as the fourth argument for optimistic locking (409 `stale_record`).
 - Server code reads secrets in clear. Only the HTTP API hides them.
+- Inside a request for tenant A, `{ tenant: B }` throws: crossing tenants is explicit, by calling inside `runWithTenant(B, …)`.
+- A read that must see the very latest write (a revoked key, a security switch) can skip the cache: `settings.get(group, owner, { fresh: true })`.
 
 ## The HTTP API
 
@@ -84,13 +86,14 @@ Served from the `http.onRequest` hook under `/api/_settings` (change it with `pa
 Access is denied by default:
 
 - no signed-in actor → 401;
-- `settings.<group>.view` (through your `PermissionProvider`, for example `@strutvane/auth` roles) to see a group; without it, the group answers 404 like one that doesn't exist;
-- `settings.<group>.update` to change it (403 otherwise);
-- the owner always comes from the request: the resolved tenant for tenant groups, the signed-in user for user groups. No URL, query or body member can name another tenant or user;
+- `settings_<group>.view` (through your `PermissionProvider`, for example `@strutvane/auth` roles) to see a group; without it, the group answers 404 like one that doesn't exist;
+- `settings_<group>.update` to change it (403 otherwise);
+- the owner always comes from the request: the resolved tenant for tenant groups, the signed-in user for user groups. No URL, query or body member can name another tenant or user, and an actor bound to one tenant never sees another tenant's group;
+- tenant groups are absent for tenants isolated on their own database (`strategy: 'database'`) in 0.1, rather than stored in the app's database;
 - app-wide groups are read-only inside a tenant request, so a tenant's admin can't change what every tenant sees;
 - `http: false` on a group keeps it out of the API entirely.
 
-Grant permissions per group in your role map, for example `settings.preferences.*` to every user and `settings.billing.*` to tenant owners. Change the permission names per group with `permissions: { view, update }`.
+Grant permissions per group in your role map, for example `settings_preferences.*` to every user and `settings_billing.*` to tenant owners. Permission names are two-part `<resource>.<action>` (the shape role maps accept); change them per group with `permissions: { view, update }`, but give every group its own names, or one grant opens them all.
 
 Secrets are never returned: a read shows `{ "set": true }` or `{ "set": false }`. Send a string to set one and `null` to clear it.
 
@@ -104,7 +107,7 @@ Errors are RFC 9457 problems with stable codes (`not_found`, `forbidden`, `unaut
 |---|---|---|
 | `http` | `true` | serve the API |
 | `path` | `/api/_settings` | its last segment must start with `_` |
-| `cacheTtl` | `300` (`SETTINGS_CACHE_TTL`) | seconds; `0` turns the cache off |
+| `cacheTtl` | `60` (`SETTINGS_CACHE_TTL`) | seconds; `0` turns the cache off |
 | `cacheStore` | the default store | a store from `config/cache.ts` |
 | `rateLimit` | `120` | API requests per actor per minute, or `false` |
 | `maxBodyBytes` | `65536` | largest `PATCH` body |
@@ -116,7 +119,8 @@ Errors are RFC 9457 problems with stable codes (`not_found`, `forbidden`, `unaut
 - Secrets are AES-256-GCM encrypted with keys derived from `APP_KEY` (rotation via `APP_PREVIOUS_KEYS`), each bound to its scope, owner, group and key, so a ciphertext copied elsewhere does not decrypt. The cache holds ciphertext only.
 - JSON bodies are checked before use: `__proto__`, `constructor` and `prototype` keys are refused at any depth, nesting is capped at 32 levels, bodies at `maxBodyBytes`, stored payloads at 64 KiB.
 - The framework's CSRF check covers the API (cookie-authenticated `PATCH` needs the token); the package rate-limits itself because route middleware doesn't run for hook-served paths.
-- With several processes, use a shared cache store (`database`, `@strutvane/redis`), or `cacheTtl: 0`: a per-process memory cache can serve another process's old values until it expires.
+- Writes put the new row into the cache after the commit (write-through). With several processes, use a shared cache store (`database`, `@strutvane/redis`), or `cacheTtl: 0`: a per-process memory cache can serve another process's old values until it expires.
+- With tenancy on, every statement on `tenant_settings` goes through the framework's `unsafeRaw()` (the statements pin the tenant themselves; the framework has no public way for a package to say so yet), so an `onUnsafeTenancy` audit hook sees one event per uncached tenant read or write, with the reason `settings: statement pinned to the active tenant`.
 
 ## Development
 

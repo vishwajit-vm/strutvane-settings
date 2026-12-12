@@ -121,13 +121,16 @@ export function createSettingsProvider(options: SettingsProviderOptions = {}): P
         HTTP_HOOKS.request,
         async (payload, control) => {
           const p = payload as HttpRequestHookPayload
-          if (!handler.matches(p.request)) return undefined
+          // An earlier hook already answered (maintenance mode, an IP block): never overwrite it.
+          if (p.response !== undefined || !handler.matches(p.request)) return undefined
           control.stop()
           const answered: HttpRequestHookPayload = {
             ...p,
             response: await handler.fetch(p.request, {
               actor: p.actor,
-              ...(p.tenant === undefined ? {} : { tenantId: p.tenant.id }),
+              ...(p.tenant === undefined
+                ? {}
+                : { tenantId: p.tenant.id, tenantStrategy: p.tenant.strategy }),
             }),
           }
           return answered

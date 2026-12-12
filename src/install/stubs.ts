@@ -48,7 +48,7 @@ export default defineConfig((env) => ({
    * Seconds a group's stored values stay cached (secrets stay encrypted in the cache). 0 turns
    * the cache off. With several processes, use a shared cache store (database or redis).
    */
-  cacheTtl: env.integer('SETTINGS_CACHE_TTL', 300),
+  cacheTtl: env.integer('SETTINGS_CACHE_TTL', 60),
   /** API requests one user may make per minute (false: no limit). */
   rateLimit: 120,
   /** The largest PATCH body, in bytes. */
@@ -117,7 +117,7 @@ ${tenantColumn === undefined ? '' : "    schema.dropIfExists('tenant_settings')\
 /** `app/settings/general.ts`: an example app-wide group. */
 export const EXAMPLE_TEMPLATE = `// An example settings group, for the whole app. Read it on the server with
 //   const general = await app.make(SettingsToken).get(generalSettings)
-// and change it with PATCH /api/_settings/general (needs settings.general.update; app-wide groups
+// and change it with PATCH /api/_settings/general (needs settings_general.update; app-wide groups
 // can only be changed outside a tenant). Add .secret() to a field to encrypt it and never send it.
 import { defineSettings, s } from '@strutvane/settings'
 
@@ -139,7 +139,7 @@ export const generalSettings = defineSettings('general', {
 
 /** `app/settings/index.ts`: the app's groups. */
 export const GROUPS_TEMPLATE = `// Your settings groups. Each one is a typed set of values for the app ('app'), each tenant
-// ('tenant') or each user ('user'). Grant settings.<group>.view / settings.<group>.update to the
+// ('tenant') or each user ('user'). Grant settings_<group>.view / settings_<group>.update to the
 // roles that may see or change a group through the API.
 import type { SettingsGroup } from '@strutvane/settings'
 import { generalSettings } from './general.ts'

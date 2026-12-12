@@ -30,7 +30,7 @@ describe('boot', () => {
   test('http: false binds the service but serves nothing', async () => {
     const app = await boot({
       settings: { http: false },
-      permissions: permissionsFor({ [ACTORS.admin.id]: ['settings.general.view'] }),
+      permissions: permissionsFor({ [ACTORS.admin.id]: ['settings_general.view'] }),
     })
     expect((await app.call('/api/_settings', { actor: ACTORS.admin })).status).toBe(404)
     expect(app.app.make(SettingsToken)).toBeDefined()

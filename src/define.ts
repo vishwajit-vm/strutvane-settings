@@ -8,7 +8,7 @@
  * - every field has a default (a `.nullable()` field defaults to `null`), and the default passes
  *   the field's own checks (a field whose check is asynchronous, such as `s.custom()`, is checked
  *   when the provider boots, see {@link checkGroupDefaults});
- * - permission names, when given, look like permissions (`settings.billing.view`).
+ * - permission names, when given, look like permissions (`settings_billing.view`).
  *
  * @module
  */
@@ -68,8 +68,8 @@ export interface SettingsOptions<TFields extends SettingsFields> {
   /** Serve the group over the HTTP API. Default `true`; `false` keeps it for server code only. */
   readonly http?: boolean
   /**
-   * The permissions the HTTP API checks. Default `settings.<name>.view` and
-   * `settings.<name>.update`.
+   * The permissions the HTTP API checks. Default `settings_<name>.view` and
+   * `settings_<name>.update`.
    */
   readonly permissions?: Partial<SettingsPermissions>
 }
@@ -101,7 +101,12 @@ export class SettingsDefinitionError extends Error {
 
 const GROUP_NAME = /^[a-z][a-z0-9_]{0,47}$/
 const FIELD_NAME = /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/
-const PERMISSION = /^(?=.{3,128}$)[A-Za-z0-9_:*-]+(\.[A-Za-z0-9_:*-]+)+$/
+/**
+ * `<resource>.<action>`, exactly two parts: the contracts' permission shape, and the only one
+ * `@strutvane/auth` role maps can grant (a third part would never match a role, so the group
+ * could never be opened). No wildcards: a group checks one concrete permission.
+ */
+const PERMISSION = /^[a-z][a-zA-Z0-9_-]{0,63}\.[a-zA-Z][a-zA-Z0-9_-]{0,63}$/
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype'])
 
 /** The most fields one group may declare. */
@@ -190,13 +195,13 @@ export function defineSettings<const TFields extends SettingsFields>(
     if (field.isSecret) secretKeys.add(key)
   }
   const permissions: SettingsPermissions = {
-    view: options.permissions?.view ?? `settings.${name}.view`,
-    update: options.permissions?.update ?? `settings.${name}.update`,
+    view: options.permissions?.view ?? `settings_${name}.view`,
+    update: options.permissions?.update ?? `settings_${name}.update`,
   }
   for (const permission of [permissions.view, permissions.update])
     if (!PERMISSION.test(permission))
       throw new SettingsDefinitionError(
-        `Settings group "${name}": permission "${permission.slice(0, 60)}" is not valid ("<resource>.<action>": letters, digits and _ : * -, joined by dots).`,
+        `Settings group "${name}": permission "${permission.slice(0, 60)}" is not valid: use "<resource>.<action>" (two parts, letters, digits, _ and -), e.g. "settings_${name}.view".`,
       )
   return Object.freeze({
     name,
@@ -205,7 +210,9 @@ export function defineSettings<const TFields extends SettingsFields>(
     description: options.description,
     http: options.http ?? true,
     permissions: Object.freeze(permissions),
-    fields: options.fields,
+    // A null-prototype copy: a stored or submitted key such as "toString" must look up nothing,
+    // never an Object.prototype method.
+    fields: Object.freeze(Object.assign(Object.create(null) as TFields, options.fields)),
     keys: Object.freeze([...keys]),
     secretKeys,
     defaults: Object.freeze(defaults),

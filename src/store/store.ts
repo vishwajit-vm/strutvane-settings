@@ -98,13 +98,15 @@ export class SettingsStore {
       owner.scope === 'tenant'
         ? sql`(${id}, ${owner.tenant}, ${group}, ${payload}, ${1}, ${now})`
         : sql`(${id}, ${owner.scope}, ${ownerId(owner)}, ${group}, ${payload}, ${1}, ${now})`
-    const conflict =
-      dialect === 'mysql' || dialect === 'mariadb'
-        ? sql`ON DUPLICATE KEY UPDATE id = id`
-        : sql`ON CONFLICT DO NOTHING`
+    // A duplicate must report 0 affected rows on every engine. MySQL's ON DUPLICATE KEY UPDATE can
+    // report 1 under the CLIENT_FOUND_ROWS flag; INSERT IGNORE reports 0 (the values were already
+    // validated, so IGNORE has nothing else to swallow but the duplicate).
+    const mysql = dialect === 'mysql' || dialect === 'mariadb'
+    const insert = mysql ? sql`INSERT IGNORE INTO` : sql`INSERT INTO`
+    const conflict = mysql ? sql`` : sql`ON CONFLICT DO NOTHING`
     const result = await this.#statement(
       owner,
-      sql`INSERT INTO ${this.#table(owner)} ${columns} VALUES ${values} ${conflict}`,
+      sql`${insert} ${this.#table(owner)} ${columns} VALUES ${values} ${conflict}`,
     )
     return result.rowsAffected > 0
   }

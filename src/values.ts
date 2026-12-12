@@ -123,13 +123,19 @@ export async function checkPatch(
   | { readonly ok: false; readonly issues: readonly SettingIssue[] }
 > {
   const json = toJsonValue(patch)
-  if (!json.ok)
+  if (!json.ok) {
+    const [first] = json.problem.path
+    // Inside a secret's value nothing below its key is echoed (the path or a key could be part of
+    // the secret).
+    if (typeof first === 'string' && group.secretKeys.has(first))
+      return { ok: false, issues: [{ path: [first], code: json.problem.code }] }
     return {
       ok: false,
       issues: [
         { path: json.problem.path, code: json.problem.code, ...keyParam(json.problem.path) },
       ],
     }
+  }
   if (!isJsonObject(json.value))
     return { ok: false, issues: [{ path: [], code: 'values_required' }] }
   const issues: SettingIssue[] = []
@@ -144,6 +150,9 @@ export async function checkPatch(
     if (field === undefined) continue
     const result = await field.validate(json.value[key])
     if (result.ok) changes.set(key, result.value as JsonValue)
+    else if (group.secretKeys.has(key))
+      // A secret's issues point at its key only: a library path (s.custom) could quote the value.
+      issues.push(...result.issues.map((issue) => ({ ...prefixed(key, issue), path: [key] })))
     else issues.push(...result.issues.map((issue) => prefixed(key, issue)))
   }
   return issues.length > 0 ? { ok: false, issues } : { ok: true, changes }
@@ -193,7 +202,8 @@ export function applyChanges(
 
 /**
  * What `get()` returns: the defaults, overlaid with every stored value that still passes its
- * field, secrets decrypted.
+ * field, secrets decrypted. `readable` collects the secrets that were stored and opened (so a
+ * secret that fell back to its default is never reported as set).
  *
  * @example
  * const values = await resolveValues(billing, stored, codec, report)
@@ -203,6 +213,7 @@ export async function resolveValues(
   stored: StoredPayload,
   codec: SecretCodec,
   onProblem: (problem: ReadProblem) => void,
+  readable?: Set<string>,
 ): Promise<Record<string, JsonValue>> {
   const out: Record<string, JsonValue> = Object.create(null) as Record<string, JsonValue>
   for (const key of group.keys) out[key] = group.defaults[key] ?? null
@@ -230,8 +241,10 @@ export async function resolveValues(
       continue
     }
     const result = await field.validate(opened)
-    if (result.ok) out[key] = result.value as JsonValue
-    else onProblem({ kind: 'stored_value_invalid', key })
+    if (result.ok) {
+      out[key] = result.value as JsonValue
+      readable?.add(key)
+    } else onProblem({ kind: 'stored_value_invalid', key })
   }
   return out
 }

@@ -86,7 +86,7 @@ describe('installer', () => {
     expect(read(root, INSTALL_PATHS.example)).toBe(EXAMPLE_TEMPLATE)
     expect(read(root, INSTALL_PATHS.groups)).toBe(GROUPS_TEMPLATE)
     expect(read(root, INSTALL_PATHS.provider)).toBe(PROVIDER_TEMPLATE)
-    expect(read(root, '.env')).toMatch(/^SETTINGS_CACHE_TTL=300$/m)
+    expect(read(root, '.env')).toMatch(/^SETTINGS_CACHE_TTL=60$/m)
     expect(read(root, '.env.example')).toMatch(/^SETTINGS_CACHE_TTL=/m)
     expect(read(root, 'bootstrap/providers.ts')).toContain(
       "import settingsProvider from '../app/providers/settings.provider.ts'",

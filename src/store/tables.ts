@@ -52,17 +52,26 @@ export function tenantRlsStatements(column: string): readonly SqlFragment[] {
   const table = sql.id(TENANT_TABLE)
   const tenant = sql.id(column)
   const current = sql`NULLIF(current_setting('app.tenant_id', true), '')::uuid`
+  // ENABLE and FORCE are idempotent; each policy is dropped and created again, so a run that
+  // stopped half-way (or a policy someone edited) always ends with exactly these two.
   return [
     sql`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
     sql`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
+    sql`DROP POLICY IF EXISTS "tenant_isolation" ON ${table}`,
     sql`CREATE POLICY "tenant_isolation" ON ${table} AS RESTRICTIVE FOR ALL USING (${tenant} = ${current}) WITH CHECK (${tenant} = ${current})`,
+    sql`DROP POLICY IF EXISTS "tenant_access" ON ${table}`,
     sql`CREATE POLICY "tenant_access" ON ${table} AS PERMISSIVE FOR ALL USING (true) WITH CHECK (true)`,
   ]
 }
 
 /**
- * Create the tables (and, on PostgreSQL, the tenant table's RLS policies) if they are missing.
- * Idempotent.
+ * Create the tables (and, on PostgreSQL, the tenant table's RLS policies) if they are missing, in
+ * one transaction. Idempotent: the RLS statements run every time, so a table left without its
+ * policies by an earlier failure gets them.
+ *
+ * For tests and scripts. Apps use the migration the installer writes. Run it as the migration
+ * owner role, never as the app's runtime role (ADR-0007 rule 4: the runtime role must not own a
+ * tenant table).
  *
  * @example
  * await createSettingsTables(connection, { tenantColumn: 'tenant_id' })
@@ -73,18 +82,24 @@ export function createSettingsTables(
 ): Promise<void> {
   // DDL names the tenant table but reads no tenant's rows: it runs as a migration does, outside
   // any tenant (the framework's raw-SQL guard would refuse it otherwise, and audits the reason).
-  return runWithoutTenant('settings: create the settings tables', () => create(connection, options))
+  return runWithoutTenant('settings: create the settings tables', () =>
+    connection.transaction(() => create(connection, options)),
+  )
 }
 
 async function create(connection: Connection, options: CreateTablesOptions): Promise<void> {
   const dialect = connection.grammar.dialect
   const big = dialect === 'sqlite' ? sql`INTEGER` : sql`BIGINT`
-  const text = dialect === 'mysql' || dialect === 'mariadb' ? sql`MEDIUMTEXT` : sql`TEXT`
+  const mysql = dialect === 'mysql' || dialect === 'mariadb'
+  const text = mysql ? sql`MEDIUMTEXT` : sql`TEXT`
+  // MySQL's default collations ignore case and accents: 'Alice' would match 'alice'. Keys compare
+  // byte for byte.
+  const exact = mysql ? sql` COLLATE utf8mb4_bin` : sql``
   await connection.run(sql`CREATE TABLE IF NOT EXISTS ${sql.id(GLOBAL_TABLE)} (
     id VARCHAR(36) NOT NULL PRIMARY KEY,
-    scope VARCHAR(8) NOT NULL,
-    owner_id VARCHAR(128) NOT NULL,
-    group_name VARCHAR(48) NOT NULL,
+    scope VARCHAR(8)${exact} NOT NULL,
+    owner_id VARCHAR(128)${exact} NOT NULL,
+    group_name VARCHAR(48)${exact} NOT NULL,
     payload ${text} NOT NULL,
     revision INTEGER NOT NULL,
     updated_at ${big} NOT NULL
@@ -97,11 +112,10 @@ async function create(connection: Connection, options: CreateTablesOptions): Pro
   const column = options.tenantColumn
   if (column === undefined) return
   const tenantType = dialect === 'postgres' ? sql`UUID` : sql`VARCHAR(36)`
-  const existed = await tableExists(connection, TENANT_TABLE)
   await connection.run(sql`CREATE TABLE IF NOT EXISTS ${sql.id(TENANT_TABLE)} (
     id VARCHAR(36) NOT NULL PRIMARY KEY,
     ${sql.id(column)} ${tenantType} NOT NULL,
-    group_name VARCHAR(48) NOT NULL,
+    group_name VARCHAR(48)${exact} NOT NULL,
     payload ${text} NOT NULL,
     revision INTEGER NOT NULL,
     updated_at ${big} NOT NULL
@@ -110,25 +124,8 @@ async function create(connection: Connection, options: CreateTablesOptions): Pro
     column,
     'group_name',
   ])
-  if (dialect === 'postgres' && !existed)
+  if (dialect === 'postgres')
     for (const statement of tenantRlsStatements(column)) await connection.run(statement)
-}
-
-async function tableExists(connection: Connection, table: string): Promise<boolean> {
-  const dialect = connection.grammar.dialect
-  const result =
-    dialect === 'sqlite'
-      ? await connection.run(
-          sql`SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = ${table}`,
-        )
-      : dialect === 'postgres'
-        ? await connection.run(
-            sql`SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = ${table}`,
-          )
-        : await connection.run(
-            sql`SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ${table}`,
-          )
-  return Number(result.rows[0]?.['n'] ?? 0) > 0
 }
 
 async function createUnique(

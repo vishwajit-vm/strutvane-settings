@@ -236,8 +236,9 @@ export class SettingField<TValue, TDefault extends boolean = false>
       ...(s.secret || s.defaultValue === undefined ? {} : { default: s.defaultValue }),
       ...(s.limits.min === undefined ? {} : { min: s.limits.min }),
       ...(s.limits.max === undefined ? {} : { max: s.limits.max }),
-      ...(s.pattern === undefined ? {} : { pattern: s.pattern.source }),
-      ...(s.values === undefined ? {} : { values: s.values }),
+      // A secret's pattern or list of values would describe the secret itself.
+      ...(s.pattern === undefined || s.secret ? {} : { pattern: s.pattern.source }),
+      ...(s.values === undefined || s.secret ? {} : { values: s.values }),
       ...(s.item === undefined ? {} : { item: s.item.describe() }),
     }
   }

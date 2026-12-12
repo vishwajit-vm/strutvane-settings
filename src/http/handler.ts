@@ -10,7 +10,7 @@
  *
  * Access, deny by default at every step:
  * 1. **no actor → 401**;
- * 2. **the group's view permission** (`settings.<group>.view` by default) through the app's
+ * 2. **the group's view permission** (`settings_<group>.view` by default) through the app's
  *    `PermissionProvider`; without it the group is absent and its URL answers 404, the same as an
  *    unknown group (no enumeration);
  * 3. **the owner comes from the request, never from the URL or body**: app groups have none,
@@ -36,6 +36,7 @@ import type {
   Logger,
   Permission,
   PermissionProvider,
+  TenantStrategy,
   ValidationIssue,
 } from '@strutvane/framework/contracts'
 import { ConflictError, ValidationError } from '@strutvane/framework/core'
@@ -47,7 +48,7 @@ import { MAX_OWNER_ID } from '../store/tables.ts'
 import { fieldLabel } from '../values.ts'
 import { DEFAULT_MAX_BODY_BYTES, readBody } from './body.ts'
 import { createLimiter, DEFAULT_RATE_LIMIT } from './limiter.ts'
-import { issue, problemResponse, SettingsProblem } from './problems.ts'
+import { clipPath, issue, problemResponse, SettingsProblem } from './problems.ts'
 
 /** The default URL prefix of the settings API. */
 export const DEFAULT_BASE_PATH = '/api/_settings'
@@ -59,6 +60,21 @@ export const WIRE_VERSION = 1
 export interface SettingsRequestContext {
   readonly actor: Actor | null
   readonly tenantId?: string
+  /**
+   * How the request's tenant is isolated (`TenantContext.strategy`). Only `shared` (rows in the
+   * app's database) is supported in 0.1: tenant groups are absent for any other strategy rather
+   * than written to the wrong database.
+   */
+  readonly tenantStrategy?: TenantStrategy
+}
+
+/**
+ * Where a request stands: the tenant whose values tenant groups use here (after every check), and
+ * whether the request is inside any tenant at all (for the app-group rule).
+ */
+interface Where {
+  readonly tenant: string | undefined
+  readonly inTenant: boolean
 }
 
 /** What {@link createSettingsHandler} takes. */
@@ -111,11 +127,11 @@ export function createSettingsHandler(options: SettingsHandlerOptions): Settings
   const ownerFor = (
     group: SettingsGroup,
     actor: Actor,
-    tenantId: string | undefined,
+    where: Where,
   ): SettingsOwner | undefined => {
     if (group.scope === 'app') return {}
     if (group.scope === 'tenant')
-      return options.tenancy && tenantId !== undefined ? { tenant: tenantId } : undefined
+      return options.tenancy && where.tenant !== undefined ? { tenant: where.tenant } : undefined
     // Only people have preferences; an id the store can't hold answers like any absent group.
     return actor.type === 'user' && validUserId(actor.id) ? { user: actor.id } : undefined
   }
@@ -123,9 +139,8 @@ export function createSettingsHandler(options: SettingsHandlerOptions): Settings
   const can = async (actor: Actor, permission: Permission): Promise<boolean> =>
     (await options.permissions.can(actor, permission)).allowed === true
 
-  const mayUpdate = async (group: SettingsGroup, actor: Actor, tenantId: string | undefined) =>
-    !(group.scope === 'app' && tenantId !== undefined) &&
-    (await can(actor, group.permissions.update))
+  const mayUpdate = async (group: SettingsGroup, actor: Actor, where: Where) =>
+    !(group.scope === 'app' && where.inTenant) && (await can(actor, group.permissions.update))
 
   const json = (body: unknown, status = 200): Response =>
     new Response(JSON.stringify(body), {
@@ -163,23 +178,26 @@ export function createSettingsHandler(options: SettingsHandlerOptions): Settings
     }
   }
 
-  const list = async (actor: Actor, tenantId: string | undefined) => {
+  const list = async (actor: Actor, where: Where) => {
     const groups = []
     for (const group of byName.values()) {
-      if (ownerFor(group, actor, tenantId) === undefined) continue
+      if (ownerFor(group, actor, where) === undefined) continue
       if (!(await can(actor, group.permissions.view))) continue
       groups.push({
         name: group.name,
         label: group.label,
         description: group.description ?? null,
         scope: group.scope,
-        editable: await mayUpdate(group, actor, tenantId),
+        editable: await mayUpdate(group, actor, where),
       })
     }
     return json({ version: WIRE_VERSION, groups })
   }
 
-  const readPatch = async (request: Request): Promise<{ values: unknown; revision?: number }> => {
+  const readPatch = async (
+    request: Request,
+    target: SettingsGroup,
+  ): Promise<{ values: unknown; revision?: number }> => {
     const body = await readBody(request, maxBody)
     if (!body.ok) {
       if (body.reason === 'too_large')
@@ -190,12 +208,16 @@ export function createSettingsHandler(options: SettingsHandlerOptions): Settings
     }
     const parsed = readJson(body.text)
     if (!parsed.ok) {
-      const key = parsed.problem.path.at(-1)
+      // Inside a secret's value nothing is echoed: not the offending key, not the path below it.
+      const inSecret =
+        parsed.problem.path[0] === 'values' && isSecretKey(target, parsed.problem.path[1])
+      const path = inSecret ? parsed.problem.path.slice(0, 2) : parsed.problem.path
+      const key = path.at(-1)
       throw invalid([
         issue(
-          parsed.problem.path,
+          path,
           parsed.problem.code,
-          typeof key === 'string' ? { key: key.slice(0, 64) } : {},
+          typeof key === 'string' && !inSecret ? { key: key.slice(0, 64) } : {},
           catalog,
         ),
       ])
@@ -217,22 +239,17 @@ export function createSettingsHandler(options: SettingsHandlerOptions): Settings
     return { values, ...(typeof revision === 'number' ? { revision } : {}) }
   }
 
-  const group = async (
-    request: Request,
-    name: string,
-    actor: Actor,
-    tenantId: string | undefined,
-  ) => {
+  const group = async (request: Request, name: string, actor: Actor, where: Where) => {
     const found = byName.get(name)
-    const owner = found === undefined ? undefined : ownerFor(found, actor, tenantId)
+    const owner = found === undefined ? undefined : ownerFor(found, actor, where)
     if (found === undefined || owner === undefined || !(await can(actor, found.permissions.view)))
       throw new SettingsProblem('not_found')
     if (request.method === 'GET' || request.method === 'HEAD') {
       const snapshot = await options.manager.snapshot(found, owner)
-      return json(render(found, snapshot, await mayUpdate(found, actor, tenantId)))
+      return json(render(found, snapshot, await mayUpdate(found, actor, where)))
     }
-    if (!(await mayUpdate(found, actor, tenantId))) throw new SettingsProblem('forbidden')
-    const patch = await readPatch(request)
+    if (!(await mayUpdate(found, actor, where))) throw new SettingsProblem('forbidden')
+    const patch = await readPatch(request, found)
     try {
       const snapshot = await options.manager.write(found, patch.values, owner, {
         ...(patch.revision === undefined ? {} : { revision: patch.revision }),
@@ -242,7 +259,7 @@ export function createSettingsHandler(options: SettingsHandlerOptions): Settings
       if (error instanceof ValidationError)
         throw invalid(
           error.issues.map((item) => {
-            const path = item.path.length === 0 ? [] : ['values', ...item.path]
+            const path = clipPath(item.path.length === 0 ? [] : ['values', ...item.path])
             return {
               path,
               field: path.join('.'),
@@ -277,14 +294,14 @@ export function createSettingsHandler(options: SettingsHandlerOptions): Settings
         if (segments.length === 0) {
           if (request.method !== 'GET' && request.method !== 'HEAD')
             throw new SettingsProblem('method_not_allowed', { allow: 'GET' })
-          return await list(actor, context.tenantId)
+          return await list(actor, whereOf(actor, context))
         }
         const [name] = segments
         if (segments.length !== 1 || name === undefined || !GROUP_SEGMENT.test(name))
           throw new SettingsProblem('not_found')
         if (!['GET', 'HEAD', 'PATCH'].includes(request.method))
           throw new SettingsProblem('method_not_allowed', { allow: 'GET, PATCH' })
-        return await group(request, name, actor, context.tenantId)
+        return await group(request, name, actor, whereOf(actor, context))
       } catch (error) {
         if (error instanceof SettingsProblem) return problemResponse(error, catalog)
         options.logger?.error('settings.request_failed', {
@@ -295,6 +312,30 @@ export function createSettingsHandler(options: SettingsHandlerOptions): Settings
       }
     },
   }
+}
+
+/**
+ * The request's tenant for tenant groups, only when it can be trusted and served:
+ * - the isolation strategy is `shared` (or not given): a tenant on its own database must not have
+ *   its settings written to the app's database;
+ * - the actor is not bound to a different tenant: `can()` decides on the actor's roles "in the
+ *   current tenant", so an actor of tenant A must never act on tenant B's values because some
+ *   other hook resolved B for the request.
+ * `inTenant` is true when either the request or the actor names a tenant (app groups are then
+ * read-only).
+ */
+function whereOf(actor: Actor, context: SettingsRequestContext): Where {
+  const tenant = context.tenantId
+  const inTenant = tenant !== undefined || actor.tenantId !== undefined
+  const strategyOk = context.tenantStrategy === undefined || context.tenantStrategy === 'shared'
+  const sameTenant =
+    actor.tenantId === undefined ||
+    (tenant !== undefined && actor.tenantId.toLowerCase() === tenant.toLowerCase())
+  return { tenant: tenant !== undefined && strategyOk && sameTenant ? tenant : undefined, inTenant }
+}
+
+function isSecretKey(group: SettingsGroup, key: string | number | undefined): boolean {
+  return typeof key === 'string' && group.secretKeys.has(key)
 }
 
 function validUserId(id: string): boolean {

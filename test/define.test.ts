@@ -23,13 +23,15 @@ describe('defineSettings', () => {
       label: 'Billing',
       description: 'Money',
       http: true,
-      permissions: { view: 'settings.billing.view', update: 'settings.billing.update' },
+      permissions: { view: 'settings_billing.view', update: 'settings_billing.update' },
       keys: ['currency', 'key'],
     })
     expect([...group.secretKeys]).toEqual(['key'])
     expect({ ...group.defaults }).toEqual({ currency: 'USD', key: null })
     expect(Object.isFrozen(group)).toBe(true)
     expect(Object.getPrototypeOf(group.defaults)).toBeNull()
+    expect(Object.getPrototypeOf(group.fields)).toBeNull()
+    expect((group.fields as Record<string, unknown>)['toString']).toBeUndefined()
   })
 
   test('takes custom permissions, a label and http: false', () => {
@@ -40,7 +42,7 @@ describe('defineSettings', () => {
       permissions: { view: 'profile.view' },
       fields: { theme: s.string().default('light') },
     })
-    expect(group.permissions).toEqual({ view: 'profile.view', update: 'settings.prefs.update' })
+    expect(group.permissions).toEqual({ view: 'profile.view', update: 'settings_prefs.update' })
     expect(group.label).toBe('My preferences')
     expect(group.http).toBe(false)
   })

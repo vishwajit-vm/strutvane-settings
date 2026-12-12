@@ -54,6 +54,12 @@ export interface SettingsOwner {
   readonly user?: string
 }
 
+/** Options for a read. */
+export interface ReadOptions {
+  /** Skip the cache and read the database (the result is not cached either). */
+  readonly fresh?: boolean
+}
+
 /** Options for a write. */
 export interface WriteOptions {
   /**
@@ -121,6 +127,8 @@ export class SettingsManager {
 
   /**
    * The group's values for an owner: defaults overlaid with what was stored. Secrets in clear.
+   * Pass `{ fresh: true }` to skip the cache for a read that must see the latest write (a revoked
+   * key, a security switch).
    *
    * @example
    * const { dueDays, stripeKey } = await settings.get(billing, { tenant })
@@ -128,8 +136,9 @@ export class SettingsManager {
   async get<TGroup extends SettingsGroup>(
     group: TGroup,
     owner: SettingsOwner = {},
+    options: ReadOptions = {},
   ): Promise<SettingsValues<TGroup>> {
-    const snapshot = await this.snapshot(group, owner)
+    const snapshot = await this.snapshot(group, owner, options)
     return Object.freeze({ ...snapshot.values }) as SettingsValues<TGroup>
   }
 
@@ -151,15 +160,16 @@ export class SettingsManager {
   }
 
   /**
-   * Delete what was stored, so every field reads its default again.
+   * Clear what was stored, so every field reads its default again. The row is kept with an empty
+   * payload and the next revision, so a client holding an older revision still gets a 409 rather
+   * than overwriting (revisions never go back to 0).
    *
    * @example
    * await settings.forget(preferences, { user: user.id })
    */
   async forget(group: SettingsGroup, owner: SettingsOwner = {}): Promise<void> {
     const ref = this.owner(group, owner)
-    await this.#options.store.delete(ref, group.name)
-    await this.#invalidate(ref, group.name)
+    await this.#persist(group, ref, undefined, () => emptyPayload(), { skipIfAbsent: true })
   }
 
   /**
@@ -168,9 +178,13 @@ export class SettingsManager {
    * @example
    * const { revision } = await settings.snapshot(billing, { tenant })
    */
-  async snapshot(group: SettingsGroup, owner: SettingsOwner = {}): Promise<SettingsSnapshot> {
+  async snapshot(
+    group: SettingsGroup,
+    owner: SettingsOwner = {},
+    options: ReadOptions = {},
+  ): Promise<SettingsSnapshot> {
     const ref = this.owner(group, owner)
-    const row = await this.#read(ref, group.name)
+    const row = await this.#read(ref, group.name, options.fresh === true)
     const stored = row === undefined ? emptyPayload() : this.#parse(group, row)
     return this.#snapshot(group, ref, stored, row?.revision ?? 0, row?.updatedAt ?? null)
   }
@@ -191,15 +205,34 @@ export class SettingsManager {
     const checked = await checkPatch(group, patch)
     if (!checked.ok) throw this.#invalid(group, checked.issues)
     const codec = secretCodec(this.#options.encrypter, ref, group.name)
+    const result = await this.#persist(group, ref, options.revision, (stored) =>
+      applyChanges(group, stored, checked.changes, codec),
+    )
+    return this.#snapshot(group, ref, result.payload, result.revision, result.updatedAt)
+  }
+
+  /**
+   * Read, compute the next payload, and store it only if the row is still at the revision read
+   * (re-reading after a lost race, at most {@link WRITE_ATTEMPTS} times). The cache gets the new
+   * row once the transaction commits.
+   */
+  async #persist(
+    group: SettingsGroup,
+    ref: OwnerRef,
+    expected: number | undefined,
+    next: (stored: StoredPayload) => StoredPayload,
+    options: { readonly skipIfAbsent?: boolean } = {},
+  ): Promise<{ payload: StoredPayload; revision: number; updatedAt: number | null }> {
     const store = this.#options.store
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
       const row = await store.read(ref, group.name)
       const current = row?.revision ?? 0
-      if (options.revision !== undefined && options.revision !== current)
+      if (expected !== undefined && expected !== current)
         throw new ConflictError('stale_record', { revision: current })
-      const stored = row === undefined ? emptyPayload() : this.#parse(group, row)
-      const next = applyChanges(group, stored, checked.changes, codec)
-      const text = serializePayload(next)
+      if (row === undefined && options.skipIfAbsent === true)
+        return { payload: emptyPayload(), revision: 0, updatedAt: null }
+      const payload = next(row === undefined ? emptyPayload() : this.#parse(group, row))
+      const text = serializePayload(payload)
       if (Buffer.byteLength(text, 'utf8') > MAX_PAYLOAD_BYTES)
         throw this.#invalid(group, [
           { path: [], code: 'too_large', params: { max: MAX_PAYLOAD_BYTES } },
@@ -210,8 +243,12 @@ export class SettingsManager {
           ? await store.insert(ref, group.name, text, now)
           : await store.update(ref, group.name, text, current, now)
       if (!landed) continue
-      await this.#invalidate(ref, group.name)
-      return this.#snapshot(group, ref, next, current + 1, now)
+      await this.#remember(ref, group.name, {
+        payload: text,
+        revision: current + 1,
+        updatedAt: now,
+      })
+      return { payload, revision: current + 1, updatedAt: now }
     }
     throw new ConflictError('stale_record')
   }
@@ -231,7 +268,19 @@ export class SettingsManager {
           throw new SettingsOwnerError(
             `Settings group "${group.name}" is tenant-scoped, but tenancy is off. Turn tenancy on (config/tenancy.ts) or change its scope.`,
           )
-        const tenant = owner.tenant ?? currentTenant()
+        const active = currentTenant()
+        const tenant = owner.tenant ?? active
+        // Code running as tenant A must not quietly reach tenant B by passing { tenant: B } (a
+        // request parameter that slipped through): crossing tenants is explicit, by running the
+        // call inside runWithTenant(B).
+        if (
+          owner.tenant !== undefined &&
+          active !== undefined &&
+          owner.tenant.toLowerCase() !== active.toLowerCase()
+        )
+          throw new SettingsOwnerError(
+            `Settings group "${group.name}": { tenant } names another tenant than the active one. To cross tenants on purpose, call it inside runWithTenant(<that tenant>).`,
+          )
         if (tenant === undefined)
           throw new SettingsOwnerError(
             `Settings group "${group.name}" belongs to a tenant: pass { tenant } or call it inside runWithTenant().`,
@@ -258,11 +307,11 @@ export class SettingsManager {
     }
   }
 
-  async #read(ref: OwnerRef, group: string): Promise<StoredRow | undefined> {
+  async #read(ref: OwnerRef, group: string, fresh: boolean): Promise<StoredRow | undefined> {
     const cache = this.#options.cache
     // Inside a transaction a read can see this transaction's own uncommitted write: never cache
     // it (a rollback would leave a value in the cache that was never stored).
-    if (cache === undefined || this.#options.connection().inTransaction())
+    if (cache === undefined || fresh || this.#options.connection().inTransaction())
       return this.#options.store.read(ref, group)
     const cached = await cache.get(ref, group)
     if (cached !== undefined) return cached ?? undefined
@@ -271,10 +320,16 @@ export class SettingsManager {
     return row
   }
 
-  async #invalidate(ref: OwnerRef, group: string): Promise<void> {
+  /**
+   * After the commit, put the new row in the cache (write-through: readers in other processes
+   * sharing the store see it at once). If that put fails, forget the key so the old row can't stay.
+   */
+  async #remember(ref: OwnerRef, group: string, row: StoredRow): Promise<void> {
     const cache = this.#options.cache
     if (cache === undefined) return
-    await this.#options.connection().afterCommit(() => cache.forget(ref, group))
+    await this.#options.connection().afterCommit(async () => {
+      if (!(await cache.put(ref, group, row))) await cache.forget(ref, group)
+    })
   }
 
   #parse(group: SettingsGroup, row: StoredRow): StoredPayload {
@@ -289,12 +344,14 @@ export class SettingsManager {
     updatedAt: number | null,
   ): Promise<SettingsSnapshot> {
     const codec = secretCodec(this.#options.encrypter, ref, group.name)
-    const values = await resolveValues(group, stored, codec, (problem) =>
-      this.#report(group, problem),
-    )
     const secretsSet = new Set<string>()
-    for (const key of group.secretKeys)
-      if (values[key] !== null && key in stored.secrets) secretsSet.add(key)
+    const values = await resolveValues(
+      group,
+      stored,
+      codec,
+      (problem) => this.#report(group, problem),
+      secretsSet,
+    )
     return { values, secretsSet, revision, updatedAt }
   }
 

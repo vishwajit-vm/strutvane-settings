@@ -100,6 +100,22 @@ export class SettingsProblem extends Error {
   }
 }
 
+/** The longest path segment echoed back (a client's key is otherwise reflected whole). */
+export const MAX_SEGMENT = 64
+
+/**
+ * A path with every text segment cut to {@link MAX_SEGMENT} characters, so a client's keys are
+ * never reflected at any length.
+ *
+ * @example
+ * clipPath(['values', 'k'.repeat(500)]) // ['values', 'kkk…' (64)]
+ */
+export function clipPath(path: readonly (string | number)[]): (string | number)[] {
+  return path.map((segment) =>
+    typeof segment === 'string' ? segment.slice(0, MAX_SEGMENT) : segment,
+  )
+}
+
 /**
  * One issue with its message from the catalog.
  *
@@ -113,9 +129,10 @@ export function issue(
   catalog: MessageCatalog = SETTINGS_MESSAGES_EN,
   attribute = 'Value',
 ): ValidationIssue {
+  const clipped = clipPath(path)
   return {
-    path: [...path],
-    field: path.join('.'),
+    path: clipped,
+    field: clipped.join('.'),
     code,
     ...(Object.keys(params).length === 0 ? {} : { params: { ...params } }),
     message: formatMessage(`settings.issue.${code}`, { attribute, ...params }, catalog),

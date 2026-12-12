@@ -101,8 +101,14 @@ export async function settingsApp(options: SettingsAppOptions = {}): Promise<Set
     (payload) => {
       const p = payload as HttpRequestHookPayload
       const tenant = p.request.headers.get('x-test-tenant')
-      if (tenant === null) return undefined
-      const next: HttpRequestHookPayload = { ...p, tenant: { id: tenant, strategy: 'shared' } }
+      const answered = p.request.headers.get('x-test-answer')
+      const strategy = (p.request.headers.get('x-test-strategy') ?? 'shared') as 'shared'
+      const next: HttpRequestHookPayload = {
+        ...p,
+        ...(tenant === null ? {} : { tenant: { id: tenant, strategy } }),
+        // An earlier hook that answers without stopping the chain (maintenance mode, an IP block).
+        ...(answered === null ? {} : { response: new Response(answered, { status: 503 }) }),
+      }
       return next
     },
     { name: 'auth.identity' },

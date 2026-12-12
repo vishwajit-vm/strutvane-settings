@@ -30,12 +30,12 @@ import {
 tenancyOn()
 
 const ALL = [
-  'settings.general.view',
-  'settings.general.update',
-  'settings.billing.view',
-  'settings.billing.update',
-  'settings.preferences.view',
-  'settings.preferences.update',
+  'settings_general.view',
+  'settings_general.update',
+  'settings_billing.view',
+  'settings_billing.update',
+  'settings_preferences.view',
+  'settings_preferences.update',
 ]
 
 describe.each(ENGINES)('tenant and user isolation on %s', (_name, open) => {
@@ -263,6 +263,87 @@ describe('through the API', () => {
         expect(Array.isArray(messages)).toBe(true)
     },
   )
+
+  test("an actor bound to tenant A never acts on tenant B's values, whatever tenant the request names", async () => {
+    const app = await boot()
+    const ownerOfA = { ...ACTORS.admin, tenantId: TENANT_A }
+    await app.call(
+      '/api/_settings/billing',
+      patch({ values: { currency: 'EUR' } }, { actor: ownerOfA, tenant: TENANT_A }),
+    )
+    const read = await app.call('/api/_settings/billing', { actor: ownerOfA, tenant: TENANT_B })
+    expect(read.status).toBe(404)
+    const write = await app.call(
+      '/api/_settings/billing',
+      patch({ values: { currency: 'INR' } }, { actor: ownerOfA, tenant: TENANT_B }),
+    )
+    expect(write.status).toBe(404)
+    // Same tenant, other letter case: allowed.
+    const same = await app.call('/api/_settings/billing', {
+      actor: ownerOfA,
+      tenant: TENANT_A.toUpperCase(),
+    })
+    expect(same.status).toBe(200)
+    // Bound to a tenant but no tenant on the request: app groups stay read-only.
+    const appGroup = await app.call(
+      '/api/_settings/general',
+      patch({ values: { siteName: 'X' } }, { actor: ownerOfA }),
+    )
+    expect(appGroup.status).toBe(403)
+  })
+
+  test('a tenant on its own database gets no tenant groups (never written to the app database)', async () => {
+    const app = await boot()
+    const response = await app.call('/api/_settings/billing', {
+      actor: ACTORS.admin,
+      tenant: TENANT_A,
+      headers: { 'x-test-strategy': 'database' },
+    })
+    expect(response.status).toBe(404)
+    const list = (await (
+      await app.call('/api/_settings', {
+        actor: ACTORS.admin,
+        tenant: TENANT_A,
+        headers: { 'x-test-strategy': 'database' },
+      })
+    ).json()) as { groups: { name: string }[] }
+    expect(list.groups.map((g) => g.name)).not.toContain('billing')
+  })
+
+  test("an earlier hook's answer is never overwritten", async () => {
+    const app = await boot()
+    const response = await app.call('/api/_settings/general', {
+      actor: ACTORS.admin,
+      headers: { 'x-test-answer': 'maintenance' },
+    })
+    expect(response.status).toBe(503)
+    expect(await response.text()).toBe('maintenance')
+  })
+
+  test('nothing inside a secret value is echoed in a problem, and echoed keys are capped', async () => {
+    const app = await boot()
+    const custom = await app.call('/api/_settings/billing', {
+      method: 'PATCH',
+      actor: ACTORS.admin,
+      tenant: TENANT_A,
+      headers: { 'content-type': 'application/json' },
+      body: `{"values":{"stripeKey":{"${SECRET}":{"__proto__":1}}}}`,
+    })
+    expect(custom.status).toBe(422)
+    const text = await custom.text()
+    expect(text).not.toContain(SECRET)
+    expect((JSON.parse(text) as { issues: { field: string }[] }).issues[0]?.field).toBe(
+      'values.stripeKey',
+    )
+    const long = 'k'.repeat(5_000)
+    const echoed = await app.call(
+      '/api/_settings/billing',
+      patch({ values: { [long]: 1 } }, { actor: ACTORS.admin, tenant: TENANT_A }),
+    )
+    const body = (await echoed.json()) as { issues: { field: string; path: string[] }[] }
+    expect(body.issues[0]?.path[1]?.length).toBe(64)
+    expect(body.issues[0]?.field.length).toBe('values.'.length + 64)
+  })
 
   test('a secret never leaks into a read, a problem detail, a log line or the cache', async () => {
     const cache = new MemoryStore()

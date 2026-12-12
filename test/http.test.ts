@@ -8,12 +8,12 @@ import { patch, type SettingsApp, settingsApp } from './support/app.ts'
 import { ACTORS, permissionsFor, SECRET, TENANT_A, TENANT_B } from './support/fixture.ts'
 
 const ALL = [
-  'settings.general.view',
-  'settings.general.update',
-  'settings.billing.view',
-  'settings.billing.update',
-  'settings.preferences.view',
-  'settings.preferences.update',
+  'settings_general.view',
+  'settings_general.update',
+  'settings_billing.view',
+  'settings_billing.update',
+  'settings_preferences.view',
+  'settings_preferences.update',
 ]
 
 const apps: SettingsApp[] = []
@@ -26,11 +26,11 @@ async function boot(options: Parameters<typeof settingsApp>[0] = {}): Promise<Se
     permissions: permissionsFor({
       [ACTORS.admin.id]: ALL,
       [ACTORS.alice.id]: [
-        'settings.preferences.view',
-        'settings.preferences.update',
-        'settings.billing.view',
+        'settings_preferences.view',
+        'settings_preferences.update',
+        'settings_billing.view',
       ],
-      [ACTORS.bob.id]: ['settings.preferences.view', 'settings.preferences.update'],
+      [ACTORS.bob.id]: ['settings_preferences.view', 'settings_preferences.update'],
       [ACTORS.service.id]: ALL,
     }),
     ...options,
