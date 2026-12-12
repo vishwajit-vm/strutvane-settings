@@ -21,6 +21,7 @@ import {
   postgresEngine,
   preferences,
   SECRET,
+  sqliteEngine,
   TENANT_A,
   TENANT_B,
   tenancyOn,
@@ -175,18 +176,20 @@ describe('through the API', () => {
       '/api/_settings/preferences',
       patch({ values: { theme: 'dark' } }, { actor: ACTORS.alice }),
     )
-    const attempts = [
-      app.call(`/api/_settings/billing?tenant=${TENANT_A}&tenant_id=${TENANT_A}`, {
+    const billingB = await app.call(
+      `/api/_settings/billing?tenant=${TENANT_A}&tenant_id=${TENANT_A}`,
+      {
         actor: ACTORS.admin,
         tenant: TENANT_B,
-      }),
-      app.call(`/api/_settings/preferences?user=${ACTORS.alice.id}`, { actor: ACTORS.bob }),
-    ]
-    const [billingB, prefsBob] = await Promise.all(attempts)
-    expect(((await billingB?.json()) as { values: { currency: string } }).values.currency).toBe(
+      },
+    )
+    const prefsBob = await app.call(`/api/_settings/preferences?user=${ACTORS.alice.id}`, {
+      actor: ACTORS.bob,
+    })
+    expect(((await billingB.json()) as { values: { currency: string } }).values.currency).toBe(
       'USD',
     )
-    expect(((await prefsBob?.json()) as { values: { theme: string } }).values.theme).toBe('system')
+    expect(((await prefsBob.json()) as { values: { theme: string } }).values.theme).toBe('system')
     for (const values of [
       { tenant_id: TENANT_A },
       { owner_id: ACTORS.alice.id },
@@ -386,7 +389,7 @@ describe('through the API', () => {
 
 describe('the handler on its own', () => {
   test('the rate-limit table is bounded and fails closed when full', async () => {
-    const engine = await ENGINES[0][1]()
+    const engine = await sqliteEngine()
     try {
       const { manager } = managerFor(engine)
       const handler = createSettingsHandler({

@@ -32,12 +32,11 @@ import {
   pgliteDriver,
   registerSchema,
   type SchemaSnapshot,
-  sql,
   sqliteDriver,
 } from '@strutvane/framework/database'
 import { SettingsCache } from '../../src/cache.ts'
-import { defineSettings } from '../../src/define.ts'
-import { s } from '../../src/fields.ts'
+import { defineSettings, type SettingsGroup } from '../../src/define.ts'
+import { type SettingField, s } from '../../src/fields.ts'
 import { SettingsManager, type SettingsManagerOptions } from '../../src/manager.ts'
 import { SettingsStore } from '../../src/store/store.ts'
 import { createSettingsTables, GLOBAL_TABLE, TENANT_TABLE } from '../../src/store/tables.ts'
@@ -49,7 +48,7 @@ export const TENANT_A = '0193a0b2-0000-7000-8000-00000000000a'
 export const TENANT_B = '0193a0b2-0000-7000-8000-00000000000b'
 
 /** A secret value that must never appear in any response, log line or cache entry. */
-export const SECRET = `sk_live_${randomBytes(12).toString('hex')}`
+export const SECRET: string = `sk_live_${randomBytes(12).toString('hex')}`
 
 /** The framework's real encrypter on a fresh key. */
 export function encrypter(key: string = APP_KEY, previous?: string): Encrypter {
@@ -100,7 +99,7 @@ export class MemoryStore implements TenantScopableCacheStore {
   readonly puts: unknown[]
   fail = false
 
-  constructor(entries = new Map<string, unknown>(), prefix = '', puts: unknown[] = []) {
+  constructor(entries: Map<string, unknown> = new Map(), prefix = '', puts: unknown[] = []) {
     this.entries = entries
     this.prefix = prefix
     this.puts = puts
@@ -332,7 +331,11 @@ export const ACTORS: {
 }
 
 /** The groups the tests use: one per scope, with a secret in each tenant and app group. */
-export const general = defineSettings('general', {
+export const general: SettingsGroup<{
+  readonly siteName: SettingField<string, true>
+  readonly itemsPerPage: SettingField<number, true>
+  readonly mailKey: SettingField<string | null, true>
+}> = defineSettings('general', {
   scope: 'app',
   fields: {
     siteName: s.string({ min: 1, max: 100 }).default('My app'),
@@ -341,7 +344,13 @@ export const general = defineSettings('general', {
   },
 })
 
-export const billing = defineSettings('billing', {
+export const billing: SettingsGroup<{
+  readonly currency: SettingField<'USD' | 'EUR' | 'INR', true>
+  readonly invoicePrefix: SettingField<string, true>
+  readonly dueDays: SettingField<number, true>
+  readonly tags: SettingField<string[], true>
+  readonly stripeKey: SettingField<string | null, true>
+}> = defineSettings('billing', {
   scope: 'tenant',
   label: 'Billing',
   fields: {
@@ -353,7 +362,11 @@ export const billing = defineSettings('billing', {
   },
 })
 
-export const preferences = defineSettings('preferences', {
+export const preferences: SettingsGroup<{
+  readonly theme: SettingField<'light' | 'dark' | 'system', true>
+  readonly pageSize: SettingField<number, true>
+  readonly apiToken: SettingField<string | null, true>
+}> = defineSettings('preferences', {
   scope: 'user',
   fields: {
     theme: s.enum(['light', 'dark', 'system']).default('system'),
@@ -363,4 +376,4 @@ export const preferences = defineSettings('preferences', {
 })
 
 /** Every group. */
-export const GROUPS = [general, billing, preferences] as const
+export const GROUPS: readonly SettingsGroup[] = [general, billing, preferences]
