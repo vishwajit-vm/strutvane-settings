@@ -133,9 +133,11 @@ export function problemResponse(
   catalog: MessageCatalog = SETTINGS_MESSAGES_EN,
 ): Response {
   const issues = problem.issues.slice(0, MAX_ISSUES)
-  const fieldErrors: Record<string, string[]> = {}
+  // Null prototype: `field` can be a client's key (`__proto__`, `constructor`), which on a plain
+  // object would read Object.prototype instead of a list (and fail, or worse, write to it).
+  const fieldErrors: Record<string, string[]> = Object.create(null) as Record<string, string[]>
   for (const item of issues) {
-    const list = fieldErrors[item.field] ?? []
+    const list = Object.hasOwn(fieldErrors, item.field) ? (fieldErrors[item.field] ?? []) : []
     list.push(item.message)
     fieldErrors[item.field] = list
   }
