@@ -43,6 +43,7 @@ import type { SettingsGroup } from '../define.ts'
 import { isJsonObject, readJson } from '../json.ts'
 import type { SettingsManager, SettingsOwner, SettingsSnapshot } from '../manager.ts'
 import { type MessageCatalog, SETTINGS_MESSAGES_EN } from '../messages.ts'
+import { MAX_OWNER_ID } from '../store/tables.ts'
 import { fieldLabel } from '../values.ts'
 import { DEFAULT_MAX_BODY_BYTES, readBody } from './body.ts'
 import { createLimiter, DEFAULT_RATE_LIMIT } from './limiter.ts'
@@ -115,7 +116,8 @@ export function createSettingsHandler(options: SettingsHandlerOptions): Settings
     if (group.scope === 'app') return {}
     if (group.scope === 'tenant')
       return options.tenancy && tenantId !== undefined ? { tenant: tenantId } : undefined
-    return actor.type === 'user' ? { user: actor.id } : undefined
+    // Only people have preferences; an id the store can't hold answers like any absent group.
+    return actor.type === 'user' && validUserId(actor.id) ? { user: actor.id } : undefined
   }
 
   const can = async (actor: Actor, permission: Permission): Promise<boolean> =>
@@ -293,6 +295,10 @@ export function createSettingsHandler(options: SettingsHandlerOptions): Settings
       }
     },
   }
+}
+
+function validUserId(id: string): boolean {
+  return id.length > 0 && id.length <= MAX_OWNER_ID && !id.includes('\u0000')
 }
 
 function invalid(issues: readonly ValidationIssue[]): SettingsProblem {

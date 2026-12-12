@@ -245,6 +245,7 @@ describe('access', () => {
         app.call('/api/_settings/general', { actor: ACTORS.bob, tenant: TENANT_A }),
         app.call('/api/_settings/billing', { actor: ACTORS.admin }),
         app.call('/api/_settings/preferences', { actor: ACTORS.service }),
+        app.call('/api/_settings/preferences', { actor: { ...ACTORS.bob, id: 'x'.repeat(129) } }),
         app.call('/api/_settings/a/b', { actor: ACTORS.admin }),
         app.call('/api/_settings/Upper', { actor: ACTORS.admin }),
       ].map(async (p) => {

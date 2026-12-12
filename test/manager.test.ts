@@ -259,6 +259,20 @@ describe.each(ENGINES)('settings service on %s', (_name, open) => {
       expect((await manager.get(billing, { tenant: TENANT_B })).stripeKey).toBeNull()
     })
 
+    test('reads inside a transaction bypass the cache (a rollback must not leave a value behind)', async () => {
+      const cacheStore = new MemoryStore()
+      const { manager } = managerFor(engine, { cacheStore })
+      await engine.connection
+        .transaction(async () => {
+          await manager.set(general, { siteName: 'Uncommitted' })
+          expect((await manager.get(general)).siteName).toBe('Uncommitted')
+          throw new Error('roll back')
+        })
+        .catch(() => undefined)
+      expect(cacheStore.entries.size).toBe(0)
+      expect((await manager.get(general)).siteName).toBe('My app')
+    })
+
     test('a failing cache is bypassed and logged', async () => {
       const cacheStore = new MemoryStore()
       cacheStore.fail = true

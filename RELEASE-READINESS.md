@@ -11,7 +11,7 @@
   checks before a gate is accepted; the project lead approves the staged release.
 -->
 
-Package: (name) · Version: (version) · Last reviewed: (YYYY-MM-DD)
+Package: @strutvane/settings · Version: 0.1.0 (unreleased, `feat/settings-0.1`) · Last reviewed: 2026-12-13
 
 | Gate | What must be true (summary; docs/19 is the source) | Checked by | Status | Evidence | Date |
 |---|---|---|---|---|---|

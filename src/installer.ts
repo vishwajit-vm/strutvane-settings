@@ -7,7 +7,7 @@
  * 2. `config/index.ts`: lists it under the `settings` key;
  * 3. `.env` / `.env.example`: `SETTINGS_CACHE_TTL=300`;
  * 4. the migration for `settings` and, when `config/tenancy.ts` has `enabled: true`,
- *    `tenant_settings` (pass `--tenancy`/`--no-tenancy` to decide yourself);
+ *    `tenant_settings` (the installer answer `tenancy`, true or false, overrides the detection);
  * 5. `app/settings/general.ts` (an example app group) and `app/settings/index.ts`;
  * 6. `app/providers/settings.provider.ts` and its registration in `bootstrap/providers.ts` (an
  *    older app with `strutvane.config.ts` gets it through the framework's config patcher).

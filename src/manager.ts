@@ -260,7 +260,10 @@ export class SettingsManager {
 
   async #read(ref: OwnerRef, group: string): Promise<StoredRow | undefined> {
     const cache = this.#options.cache
-    if (cache === undefined) return this.#options.store.read(ref, group)
+    // Inside a transaction a read can see this transaction's own uncommitted write: never cache
+    // it (a rollback would leave a value in the cache that was never stored).
+    if (cache === undefined || this.#options.connection().inTransaction())
+      return this.#options.store.read(ref, group)
     const cached = await cache.get(ref, group)
     if (cached !== undefined) return cached ?? undefined
     const row = await this.#options.store.read(ref, group)
