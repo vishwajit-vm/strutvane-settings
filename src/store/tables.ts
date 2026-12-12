@@ -17,7 +17,12 @@
  *
  * @module
  */
-import { type Connection, type SqlFragment, sql } from '@strutvane/framework/database'
+import {
+  type Connection,
+  runWithoutTenant,
+  type SqlFragment,
+  sql,
+} from '@strutvane/framework/database'
 
 /** The table of app and user settings. */
 export const GLOBAL_TABLE = 'settings'
@@ -62,10 +67,16 @@ export function tenantRlsStatements(column: string): readonly SqlFragment[] {
  * @example
  * await createSettingsTables(connection, { tenantColumn: 'tenant_id' })
  */
-export async function createSettingsTables(
+export function createSettingsTables(
   connection: Connection,
   options: CreateTablesOptions = {},
 ): Promise<void> {
+  // DDL names the tenant table but reads no tenant's rows: it runs as a migration does, outside
+  // any tenant (the framework's raw-SQL guard would refuse it otherwise, and audits the reason).
+  return runWithoutTenant('settings: create the settings tables', () => create(connection, options))
+}
+
+async function create(connection: Connection, options: CreateTablesOptions): Promise<void> {
   const dialect = connection.grammar.dialect
   const big = dialect === 'sqlite' ? sql`INTEGER` : sql`BIGINT`
   const text = dialect === 'mysql' || dialect === 'mariadb' ? sql`MEDIUMTEXT` : sql`TEXT`
