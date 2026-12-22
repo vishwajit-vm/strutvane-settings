@@ -8,12 +8,12 @@ Project memory for Claude Code in this repository. Keep it short, accurate and c
 
 ## What this repo is
 
-Typed, database-backed settings for Strutvane apps (spatie/laravel-settings): `defineSettings()` groups scoped to the app, a tenant or a user, validated on write, cached, with secret keys encrypted by the framework keyring and never returned over HTTP. An **add-on**: depends only on `@strutvane/framework` (peer + dev, `^0.4.0`) through its public subpaths, never on another add-on. Design: `RFC.md` (to be ported to the hub).
+Typed, database-backed settings for Strutvane apps (spatie/laravel-settings): `defineSettings()` groups scoped to the app, a tenant or a user, validated on write, cached, with secret keys encrypted by the framework keyring and never returned over HTTP. An **add-on**: depends only on `@strutvane/framework` (peer + dev, `^0.4.0 || ^0.5.0`; dev pinned to 0.5.8) through its public subpaths, never on another add-on. Design: `RFC.md` (to be ported to the hub).
 
 ## Status
 
 - 0.1 in development on `feat/settings-0.1` (version `0.0.0` + a minor changeset → `0.1.0`). Not on npm. See `NEXT.md` and `RELEASE-READINESS.md`.
-- Not yet a target in strutvane-tooling's `manifest.json`: the synced files were copied verbatim from tooling `origin/main` (library profile).
+- A target in strutvane-tooling's `manifest.json` (`settings`); `sync.mjs --check` reports no drift.
 
 ## Code map
 
