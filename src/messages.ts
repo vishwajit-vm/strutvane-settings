@@ -51,6 +51,10 @@ export const SETTINGS_MESSAGES_EN: MessageCatalog = Object.freeze({
   'settings.issue.invalid_value': '{attribute} is not valid.',
   'settings.issue.invalid_revision': 'revision must be a whole number of 0 or more.',
   'settings.issue.values_required': 'Send the settings to change as an object under "values".',
+  'settings.install.table_clash':
+    "Nothing was installed: your app already declares a \"{table}\" table in {path}.{others} @strutvane/settings needs its own settings and tenant_settings tables (fixed names) and never shares or overwrites yours. Rename your table first (a migration with schema.rename('{table}', 'app_{table}'), and the new name in its model), run node strut migrate, then run node strut install:settings again.",
+  'settings.install.scan_failed':
+    'Nothing was installed: {path} could not be read ({code}), so the installer could not check it for a settings or tenant_settings table. Make it readable, then run node strut install:settings again.',
 })
 
 /**
