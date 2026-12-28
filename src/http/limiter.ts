@@ -19,8 +19,7 @@ const WINDOW_MS = 60_000
 
 /** The outcome of one request. */
 export type LimitResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly retryAfter: number }
+  { readonly ok: true } | { readonly ok: false; readonly retryAfter: number }
 
 /** A rate limiter. */
 export interface RateLimiter {
