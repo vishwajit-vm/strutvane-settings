@@ -12,6 +12,10 @@
  * 6. `app/providers/settings.provider.ts` and its registration in `bootstrap/providers.ts` (an
  *    older app with `strutvane.config.ts` gets it through the framework's config patcher).
  *
+ * Before any of that, it refuses (and writes nothing) when the app already declares a `settings`
+ * or `tenant_settings` table: the names are fixed, and the package never shares or overwrites an
+ * app's table (RFC-0018 §15 answer 4; see `install/clash.ts`).
+ *
  * Nothing here hard-codes another package, install order never changes the result, and running it
  * twice changes nothing the second time. A file that doesn't look like the skeleton's is never
  * guessed at: the installer prints the line to add by hand instead. `uninstall` reverses steps 2,
@@ -25,6 +29,7 @@ import {
   type DevkitInstaller,
   defineInstaller,
 } from '@strutvane/framework/devkit'
+import { assertNoTableClash } from './install/clash.ts'
 import {
   addConfigKey,
   addProvider,
@@ -128,6 +133,8 @@ export const installer: DevkitInstaller = defineInstaller({
   description:
     'Typed app, tenant and user settings stored in the database, with secrets encrypted.',
   async install(ctx: DevkitInstallContext): Promise<void> {
+    // First, before anything is staged: a clash refuses the whole install (fail closed).
+    await assertNoTableClash(ctx.projectRoot, [INSTALL_PATHS.migration])
     await writeOnce(ctx, INSTALL_PATHS.config, CONFIG_TEMPLATE)
     await registerConfig(ctx)
     await ctx.env.add('Settings (@strutvane/settings)', [

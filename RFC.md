@@ -160,4 +160,4 @@ Generated screens (RFC-0016), per-tenant overrides of app groups (a tenant value
 1. Should the permission check also consult a class policy registered for a `Settings` target (`PolicyRegistry.allows({ name: 'Settings' }, 'update', user)`), for apps that prefer code rules over role maps?
 2. Should user groups be per tenant when tenancy is on (a user's preferences differing per workspace)? 0.1: per user, across tenants.
 3. Should app groups have an opt-in "tenants may override" mode now, or wait for demand?
-4. Table names: `settings` and `tenant_settings` follow Laravel/spatie, but collide with an app that already has a `settings` table. Make them configurable in the installer?
+4. Table names: `settings` and `tenant_settings` follow Laravel/spatie, but collide with an app that already has a `settings` table. Make them configurable in the installer? **Answered** (hub RFC-0018 §15, the lead): fixed names; the installer refuses, writing nothing, when the app already declares either table (`src/install/clash.ts`).

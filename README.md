@@ -21,6 +21,8 @@ node strut migrate
 
 The installer writes `config/settings.ts`, a migration, an example group (`app/settings/general.ts`), `app/settings/index.ts` and `app/providers/settings.provider.ts`, registers the provider, and adds `SETTINGS_CACHE_TTL` to `.env` and `.env.example`. When `config/tenancy.ts` says `enabled: true`, the migration also creates the `tenant_settings` table (the installer answer `tenancy`, true or false, overrides the detection). Running it twice changes nothing; `node strut remove settings` reverses the edits and keeps your files and data.
 
+The table names `settings` and `tenant_settings` are fixed. If your app already declares a table with either name (a migration that creates, alters or renames it, a `Model('settings')`, or a `CREATE TABLE` in `database/migrations/` or `app/models/`), the installer refuses and changes nothing: it never shares or overwrites your table. Rename yours first (for example `schema.rename('settings', 'app_settings')` in a new migration, and the new name in its model), run `node strut migrate`, then install again. A column called `settings` doesn't count.
+
 ## Declare a group
 
 ```ts
