@@ -1,6 +1,6 @@
 {
   "name": "@strutvane/settings",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Typed, database-backed settings for Strutvane apps, like spatie/laravel-settings: declare a group once with a schema and defaults, read and write it per app, tenant or user, validated on write, cached, with secrets encrypted at rest and never returned, behind deny-by-default permissions.",
   "keywords": [
     "strutvane",
