@@ -155,19 +155,3 @@ import { groups } from '../settings/index.ts'
 
 export default createSettingsProvider({ groups })
 `
-
-/**
- * The app's tenant column, read from the skeleton's plain-data `config/tenancy.ts`
- * (`enabled: true`, `column: 'tenant_id'`). `undefined` when tenancy is off, the file is missing,
- * or it doesn't look like the skeleton's (the installer then says how to add the tenant table).
- *
- * @example
- * tenancyFromSource("export default { enabled: true, column: 'team_id' }") // 'team_id'
- */
-export function tenancyFromSource(source: string | undefined): string | undefined {
-  if (source === undefined) return undefined
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1')
-  if (!/\benabled\s*:\s*true\b/.test(code)) return undefined
-  const column = /\bcolumn\s*:\s*['"]([a-z][a-z0-9_]{0,62})['"]/.exec(code)?.[1]
-  return column ?? 'tenant_id'
-}

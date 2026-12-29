@@ -14,6 +14,7 @@ import type {
   SchemaBuilder,
 } from '@strutvane/framework/schema'
 import { afterEach, describe, expect, test } from 'vitest'
+import { SettingsInstallError } from '../src/install/clash.ts'
 import { addConfigKey, addProvider, removeConfigKey, removeProvider } from '../src/install/patch.ts'
 import {
   CONFIG_TEMPLATE,
@@ -21,7 +22,6 @@ import {
   GROUPS_TEMPLATE,
   migrationTemplate,
   PROVIDER_TEMPLATE,
-  tenancyFromSource,
 } from '../src/install/stubs.ts'
 import installerDefault, { INSTALL_PATHS, installer } from '../src/installer.ts'
 
@@ -173,17 +173,96 @@ describe('installer', () => {
   })
 })
 
-describe('tenancyFromSource', () => {
+describe('teams apps made by create-strutvane (acceptance A-15, A-16)', () => {
+  /** What create-strutvane 0.5.7 writes for `--teams`: JSON, quoted keys. */
+  const INSTALLER_TENANCY = `// Teams: each customer company sees only its own data.
+// "resolver": how a request picks its team (the in-app team switcher, or the subdomain).
+export default {
+  "enabled": true,
+  "column": "tenant_id",
+  "resolver": "session"
+}
+`
+
+  /** The installer's own error under the devkit's wrapper. */
+  async function refusal(run: Promise<unknown>): Promise<SettingsInstallError> {
+    const failed = await run.then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+    const cause = (failed as { readonly cause?: unknown } | undefined)?.cause
+    if (cause instanceof SettingsInstallError) return cause
+    throw new Error(`the install was not refused by the installer: ${String(failed)}`)
+  }
+
+  test('reads the quoted "enabled": true and adds tenant_settings, saying so', async () => {
+    const root = skeleton({ tenancy: INSTALLER_TENANCY })
+    const result = await runInstaller(installer, { projectRoot: root })
+    expect(read(root, INSTALL_PATHS.migration)).toBe(migrationTemplate('tenant_id'))
+    const text = result.messages.map((m) => m.message).join('\n')
+    expect(text).toContain('Tenancy is on: tenant_settings has the tenant column tenant_id.')
+    expect(text).not.toContain('Tenancy is off')
+  })
+
   test.each([
-    [undefined, undefined],
-    ['export default { enabled: false }', undefined],
-    ['export default {\n  // enabled: true\n  enabled: false }', undefined],
-    ['/* enabled: true */ export default { enabled: false }', undefined],
-    ['export default { enabled: true }', 'tenant_id'],
-    [TENANCY_ON, 'team_id'],
-    ["export default { enabled: true, column: 'Bad Name' }", 'tenant_id'],
-  ])('%j → %s', (source, expected) => {
-    expect(tenancyFromSource(source)).toBe(expected)
+    ['installing again', {}],
+    ['installing again with --tenancy', { tenancy: true }],
+  ])('%s over a global migration refuses with the fix and changes nothing', async (_n, answers) => {
+    const root = skeleton({ tenancy: INSTALLER_TENANCY })
+    const wrong = migrationTemplate(undefined)
+    mkdirSync(join(root, 'database', 'migrations'), { recursive: true })
+    writeFileSync(join(root, INSTALL_PATHS.migration), wrong)
+    const error = await refusal(runInstaller(installer, { projectRoot: root, answers }))
+    expect(error.code).toBe('settings.install.tenancy_mismatch')
+    expect(error.message).toContain(
+      `${INSTALL_PATHS.migration} was written without a tenant column`,
+    )
+    expect(error.message).toContain('tenancy is on with the tenant column tenant_id')
+    expect(error.message).toContain(`delete ${INSTALL_PATHS.migration}`)
+    expect(error.message).toContain('node strut install:settings --tenancy')
+    expect(error.message).toContain('node strut migrate:rollback')
+    expect(read(root, INSTALL_PATHS.migration)).toBe(wrong)
+    expect(existsSync(join(root, INSTALL_PATHS.config))).toBe(false)
+    expect(read(root, 'bootstrap/providers.ts')).toBe(PROVIDERS)
+    // The fix it gives works: without the file, --tenancy writes tenant_settings.
+    rmSync(join(root, INSTALL_PATHS.migration))
+    await runInstaller(installer, { projectRoot: root, answers: { tenancy: true } })
+    expect(read(root, INSTALL_PATHS.migration)).toBe(migrationTemplate('tenant_id'))
+  })
+
+  test('refuses a tenant migration in an app without tenancy, or with another column', async () => {
+    const off = skeleton()
+    mkdirSync(join(off, 'database', 'migrations'), { recursive: true })
+    writeFileSync(join(off, INSTALL_PATHS.migration), migrationTemplate('tenant_id'))
+    const error = await refusal(runInstaller(installer, { projectRoot: off }))
+    expect(error.code).toBe('settings.install.tenancy_mismatch')
+    expect(error.message).toContain('with the tenant column tenant_id, but tenancy is off')
+    expect(error.message).toContain('--no-tenancy')
+    const other = skeleton({ tenancy: TENANCY_ON })
+    mkdirSync(join(other, 'database', 'migrations'), { recursive: true })
+    writeFileSync(join(other, INSTALL_PATHS.migration), migrationTemplate('tenant_id'))
+    const column = await refusal(runInstaller(installer, { projectRoot: other }))
+    expect(column.message).toContain('tenancy is on with the tenant column team_id')
+  })
+
+  test('installing again over a matching migration still changes nothing', async () => {
+    const root = skeleton({ tenancy: INSTALLER_TENANCY })
+    await runInstaller(installer, { projectRoot: root })
+    expect(await checkIdempotent(installer, { projectRoot: root })).toEqual([])
+    expect(read(root, INSTALL_PATHS.migration)).toBe(migrationTemplate('tenant_id'))
+  })
+
+  test('refuses an unreadable config/tenancy.ts unless an answer settles it', async () => {
+    const root = skeleton({
+      tenancy: "export default { enabled: process.env['TEAMS'] === 'on' }\n",
+    })
+    const error = await refusal(runInstaller(installer, { projectRoot: root }))
+    expect(error.code).toBe('settings.install.tenancy_unreadable')
+    expect(error.message).toContain('Nothing was installed')
+    expect(error.message).toContain('install:settings --tenancy, or --no-tenancy')
+    expect(existsSync(join(root, INSTALL_PATHS.migration))).toBe(false)
+    await runInstaller(installer, { projectRoot: root, answers: { tenancy: false } })
+    expect(read(root, INSTALL_PATHS.migration)).toBe(migrationTemplate(undefined))
   })
 })
 
