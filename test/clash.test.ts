@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkIdempotent, runInstaller } from '@strutvane/framework/devkit'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterEach, describe, expect, test } from 'vitest'
 import {
   assertNoTableClash,
@@ -89,8 +89,8 @@ describe('settingsTablesIn', () => {
     expect(settingsTablesIn(source)).toEqual([])
   })
 
-  test('never throws and only answers known names (fuzzed)', () => {
-    fc.assert(
+  test('never throws and only answers known names (fuzzed)', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 200 }), (source) => {
         for (const table of settingsTablesIn(source)) expect(SETTINGS_TABLES).toContain(table)
       }),

@@ -1,5 +1,5 @@
 /** The JSON reader, including a property-based fuzz: no input may crash it or leak a prototype. */
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, test } from 'vitest'
 import { isJsonObject, jsonBytes, MAX_DEPTH, readJson, toJsonValue } from '../src/json.ts'
 
@@ -65,8 +65,8 @@ test('helpers', () => {
 })
 
 describe('fuzz', () => {
-  test('any text: never throws, never yields a prototype-bearing object', () => {
-    fc.assert(
+  test('any text: never throws, never yields a prototype-bearing object', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.string(),
@@ -93,8 +93,8 @@ describe('fuzz', () => {
     )
     expect(({} as Record<string, unknown>)['x']).toBeUndefined()
   })
-  test('any JSON value round-trips', () => {
-    fc.assert(
+  test('any JSON value round-trips', async () => {
+    await fc.assert(
       fc.property(fc.jsonValue({ maxDepth: 5 }), (value) => {
         const result = readJson(JSON.stringify(value))
         if (result.ok)
