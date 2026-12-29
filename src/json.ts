@@ -17,12 +17,7 @@
 
 /** A JSON value as settings store it. */
 export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly JsonValue[]
-  | { readonly [key: string]: JsonValue }
+  string | number | boolean | null | readonly JsonValue[] | { readonly [key: string]: JsonValue }
 
 /** A JSON object whose prototype is `null`. */
 export type JsonObject = { readonly [key: string]: JsonValue }
