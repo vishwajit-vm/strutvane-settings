@@ -1,8 +1,12 @@
 # @strutvane/settings
 
+[![npm](https://img.shields.io/npm/v/@strutvane/settings)](https://www.npmjs.com/package/@strutvane/settings)
+
+**npm:** [`@strutvane/settings`](https://www.npmjs.com/package/@strutvane/settings) · **Changelog:** [CHANGELOG.md](CHANGELOG.md) · **Docs:** [strutvane-docs.vercel.app](https://strutvane-docs.vercel.app/)
+
 Typed, database-backed settings for [Strutvane](https://github.com/vishwajit-vm/strutvane) apps, in the spirit of [spatie/laravel-settings](https://github.com/spatie/laravel-settings): declare a group of settings once, with types and defaults, and read or change it for the whole app, for each tenant or for each user. Values are validated on every write, cached, and fields marked secret are encrypted with your `APP_KEY` and never sent over HTTP.
 
-> **Status:** 0.1 in development (`feat/settings-0.1`), not on npm yet. Design: [RFC.md](./RFC.md).
+> **Status:** 0.1.0 is released on npm; changes are listed in the [CHANGELOG](CHANGELOG.md). Design: [RFC.md](./RFC.md).
 
 | | |
 |---|---|
