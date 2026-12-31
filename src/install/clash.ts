@@ -104,7 +104,11 @@ export function settingsTablesIn(source: string): string[] {
 export class SettingsInstallError extends Error {
   override readonly name = 'SettingsInstallError'
   /** The catalog key of the message (stable). */
-  readonly code: 'settings.install.table_clash' | 'settings.install.scan_failed'
+  readonly code:
+    | 'settings.install.table_clash'
+    | 'settings.install.scan_failed'
+    | 'settings.install.tenancy_unreadable'
+    | 'settings.install.tenancy_mismatch'
 
   constructor(
     code: SettingsInstallError['code'],

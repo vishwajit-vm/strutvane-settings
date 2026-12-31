@@ -55,6 +55,9 @@ export const SETTINGS_MESSAGES_EN: MessageCatalog = Object.freeze({
     "Nothing was installed: your app already declares a \"{table}\" table in {path}.{others} @strutvane/settings needs its own settings and tenant_settings tables (fixed names) and never shares or overwrites yours. Rename your table first (a migration with schema.rename('{table}', 'app_{table}'), and the new name in its model), run node strut migrate, then run node strut install:settings again.",
   'settings.install.scan_failed':
     'Nothing was installed: {path} could not be read ({code}), so the installer could not check it for a settings or tenant_settings table. Make it readable, then run node strut install:settings again.',
+  // The detail comes from install/tenancy.ts (shared with the other add-on installers).
+  'settings.install.tenancy_unreadable': 'Nothing was installed: {detail}',
+  'settings.install.tenancy_mismatch': '{detail}',
 })
 
 /**
