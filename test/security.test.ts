@@ -140,11 +140,12 @@ describe('row-level security on PostgreSQL (the second lock)', () => {
     await expect(write(sql`UPDATE tenant_settings SET tenant_id = ${TENANT_B}`)).rejects.toThrow()
   })
 
-  test('without a tenant, the table reads as empty (fail closed)', async () => {
-    const none = await engine.connection.run(
-      unsafeRaw('test: no tenant', sql`SELECT * FROM tenant_settings`),
-    )
-    expect(none.rows).toEqual([])
+  test('without a tenant, the table is refused (fail closed)', async () => {
+    // RLS would show the runtime role no rows without a tenant, so framework 0.8 refuses the
+    // statement instead of answering with an empty table (framework#188).
+    await expect(
+      engine.connection.run(unsafeRaw('test: no tenant', sql`SELECT * FROM tenant_settings`)),
+    ).rejects.toMatchObject({ code: 'tenant_bypass_blocked_by_rls' })
   })
 })
 

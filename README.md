@@ -7,7 +7,7 @@ Typed, database-backed settings for [Strutvane](https://github.com/vishwajit-vm/
 | | |
 |---|---|
 | Package | `@strutvane/settings` |
-| Needs | `@strutvane/framework` `^0.4.0 || ^0.5.0 || ^0.6.0 || ^0.7.0` (peer), Node 24.3+ |
+| Needs | `@strutvane/framework` `^0.4.0 || ^0.5.0 || ^0.6.0 || ^0.7.0 || ^0.8.0` (peer), Node 24.3+ |
 | Docs | https://strutvane-docs.vercel.app/ |
 | License | MIT © Vishwajit Mall |
 
