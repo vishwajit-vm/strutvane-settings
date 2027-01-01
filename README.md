@@ -9,7 +9,7 @@ Typed, database-backed settings for [Strutvane](https://github.com/vishwajit-vm/
 | Package | `@strutvane/settings` |
 | Needs | `@strutvane/framework` `^0.4.0 || ^0.5.0 || ^0.6.0` (peer), Node 24.3+ |
 | Docs | https://strutvane-docs.vercel.app/ |
-| License | MIT |
+| License | MIT © Vishwajit Mall |
 
 ## Install
 
@@ -133,6 +133,12 @@ npm run ci   # Biome, tsc, Vitest with coverage (SQLite and PGlite in process), 
 
 See [CLAUDE.md](./CLAUDE.md), [NEXT.md](./NEXT.md) and [RELEASE-READINESS.md](./RELEASE-READINESS.md).
 
+## Author
+
+Strutvane is created and maintained by **Vishwajit Mall** — [@vishwajitvm](https://github.com/vishwajitvm) · vishwajitmall50@gmail.com
+
+Trademarks: see [TRADEMARKS.md](TRADEMARKS.md).
+
 ## License
 
-MIT. Strutvane™ is a trademark of Vishwajit Mall; see [TRADEMARKS.md](./TRADEMARKS.md).
+[MIT](LICENSE) © Vishwajit Mall. Strutvane™ is a trademark of Vishwajit Mall; see [TRADEMARKS.md](./TRADEMARKS.md).
